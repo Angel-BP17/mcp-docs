@@ -436,14 +436,19 @@ export default function Dashboard({ stats, recent_documents = [], tokens = [] })
                     </Card>
 
                     <Card>
-                        <CardHeader className="pb-3">
-                            <CardTitle className="flex items-center gap-2">
-                                <KeyRound className="size-4 text-primary" />
-                                Tokens Bearer Sanctum ({tokens.length})
-                            </CardTitle>
-                            <CardDescription>
-                                Emite un token distinto por repositorio o dispositivo para revocación granular.
-                            </CardDescription>
+                        <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                    <KeyRound className="size-4 text-primary" />
+                                    Tokens Bearer Sanctum ({tokens.length})
+                                </CardTitle>
+                                <CardDescription>
+                                    Emite un token distinto por repositorio o dispositivo para revocación granular.
+                                </CardDescription>
+                            </div>
+                            <Button asChild variant="outline" size="sm">
+                                <Link href={route('mcp-tokens.index')}>Guía por IDE</Link>
+                            </Button>
                         </CardHeader>
                         <CardContent className="flex flex-col gap-4">
                             <form onSubmit={handleCreateToken} className="flex flex-col gap-2">

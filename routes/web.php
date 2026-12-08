@@ -57,6 +57,7 @@ Route::middleware('auth')->group(function (): void {
 
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/tokens', [McpTokenController::class, 'index'])->name('mcp-tokens.index');
     Route::post('/dashboard/tokens', [McpTokenController::class, 'store'])->name('mcp-tokens.store');
     Route::delete('/dashboard/tokens/{tokenId}', [McpTokenController::class, 'destroy'])
         ->whereNumber('tokenId')

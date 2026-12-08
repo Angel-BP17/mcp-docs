@@ -6,9 +6,37 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class McpTokenController extends Controller
 {
+    /**
+     * Muestra el módulo dedicado de gestión de tokens MCP e instrucciones por IDE.
+     */
+    public function index(Request $request): Response
+    {
+        $user = $request->user();
+        abort_if($user === null, 401);
+
+        $tokens = $user->tokens()
+            ->latest('created_at')
+            ->latest('id')
+            ->get()
+            ->map(static fn (PersonalAccessToken $token): array => [
+                'id' => $token->id,
+                'name' => $token->name,
+                'last_used_at' => $token->last_used_at?->toIso8601String(),
+                'created_at' => $token->created_at?->toIso8601String(),
+            ])
+            ->all();
+
+        return Inertia::render('Tokens/Index', [
+            'tokens' => $tokens,
+        ]);
+    }
+
     /**
      * Genera un nuevo Bearer Token de Sanctum para conectar Cursor o Claude Code.
      */

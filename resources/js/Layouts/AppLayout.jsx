@@ -66,6 +66,12 @@ export default function AppLayout({ title, subtitle, breadcrumbs = [], actions, 
             icon: FileText,
             active: currentPath.startsWith('/archivos') || isNestedContextFile,
         },
+        {
+            label: 'Tokens MCP',
+            href: route('mcp-tokens.index'),
+            icon: KeyRound,
+            active: currentPath.startsWith('/tokens'),
+        },
         ...(user?.is_admin
             ? [
                   {
