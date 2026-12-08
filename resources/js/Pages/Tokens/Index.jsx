@@ -72,12 +72,20 @@ export default function TokensIndex({ tokens = [] }) {
             2,
         );
 
-        const antigravityPrompt = `Agrega un nuevo servidor MCP llamado "mcp-docs" en mi archivo de configuración global ~/.gemini/config/mcp_config.json (sin borrar los servidores existentes) usando esta configuración:
+        const antigravityPrompt = `Configura este proyecto para conectarse y usar automáticamente el servidor MCP "mcp-docs" como Fuente Única de la Verdad (SSOT):
 
-- url: ${endpoint}
-- headers: { "Authorization": "Bearer ${rawToken}" }
+1. En mi archivo global ~/.gemini/config/mcp_config.json (sin borrar los servidores existentes), agrega el servidor "mcp-docs" con:
+   - url: ${endpoint}
+   - headers: { "Authorization": "Bearer ${rawToken}" }
 
-Además, si este proyecto tiene un archivo AGENTS.md, agrega una regla breve indicando que consulte y actualice la documentación SSOT del proyecto usando el servidor MCP "mcp-docs".`;
+2. En el archivo AGENTS.md de la raíz del proyecto (créalo si no existe, sin borrar reglas previas), agrega una sección "Documentación SSOT (MCP)" que indique:
+   - Antes de planificar o implementar cambios en arquitectura, modelos, APIs o flujos principales, consulta primero los documentos del proyecto en el servidor MCP "mcp-docs".
+   - Al finalizar cambios relevantes, actualiza o crea el archivo Markdown correspondiente en "mcp-docs" manteniendo la documentación sincronizada.
+
+3. Crea la skill .agents/skills/ssot-mcp/SKILL.md con instrucciones breves para:
+   - Listar/buscar documentos del proyecto en "mcp-docs" antes de asumir convenciones.
+   - Leer los archivos Markdown relevantes según la tarea.
+   - Guardar actualizaciones claras y concisas en "mcp-docs" tras completar cambios estructurales.`;
 
         const cursorConfig = JSON.stringify(
             {
