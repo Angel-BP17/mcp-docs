@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Enums\ModoGuardado;
+use App\Exceptions\SsotDocumentNotFoundException;
+use App\Exceptions\SsotPathException;
+use App\Http\Requests\ArchivoContexto\StoreArchivoContextoRequest;
+use App\Http\Requests\ArchivoContexto\UpdateArchivoContextoRequest;
+use App\Models\Proyecto;
+use App\Services\SsotStorageService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+
+class ArchivoContextoController extends Controller
+{
+    public function __construct(
+        private readonly SsotStorageService $storage,
+    ) {}
+
+    /**
+     * Lista archivos Markdown de los proyectos accesibles para el usuario autenticado.
+     */
+    public function index(Request $request): Response
+    {
+        $user = $request->user();
+        abort_if($user === null, 401);
+
+        if ($user->isAdmin()) {
+            $this->storage->syncDiskProjectsToDatabase($user->id);
+        }
+
+        $proyectoFiltro = trim($request->string('proyecto')->toString());
+        $consulta = trim($request->string('consulta')->toString());
+
+        $proyectos = Proyecto::query()
+            ->accessibleBy($user)
+            ->orderBy('nombre')
+            ->orderBy('id')
+            ->get(['id', 'nombre', 'slug'])
+            ->all();
+
+        $allowedSlugs = [];
+        $projectNamesBySlug = [];
+
+        foreach ($proyectos as $proj) {
+            $allowedSlugs[] = $proj->slug;
+            $projectNamesBySlug[$proj->slug] = $proj->nombre;
+        }
+
+        $tree = $user->isAdmin()
+            ? $this->storage->listProjectsAndDocs($proyectoFiltro !== '' ? $proyectoFiltro : null)
+            : $this->storage->listProjectsAndDocs(
+                proyectoFiltro: $proyectoFiltro !== '' ? $proyectoFiltro : null,
+                allowedProjects: $allowedSlugs,
+            );
+
+        $archivos = [];
+
+        foreach ($tree['proyectos'] as $projItem) {
+            foreach ($projItem['documentos'] as $doc) {
+                $archivos[] = [
+                    'proyecto_slug' => $projItem['proyecto'],
+                    'proyecto_nombre' => $projectNamesBySlug[$projItem['proyecto']] ?? $projItem['proyecto'],
+                    ...$doc,
+                ];
+            }
+        }
+
+        $coincidencias = null;
+
+        if ($consulta !== '') {
+            try {
+                $searchResult = $this->storage->searchInDocs(
+                    consulta: $consulta,
+                    esRegex: false,
+                    proyectoFiltro: $proyectoFiltro !== '' ? $proyectoFiltro : null,
+                    sensibleMayusculas: false,
+                    limite: 100,
+                    allowedProjects: $user->isAdmin() ? null : $allowedSlugs,
+                );
+                $coincidencias = $searchResult['coincidencias'];
+            } catch (SsotPathException|InvalidArgumentException) {
+                $coincidencias = [];
+            }
+        }
+
+        return Inertia::render('Archivos/Index', [
+            'archivos' => $archivos,
+            'proyectos' => $proyectos,
+            'coincidencias' => $coincidencias,
+            'filters' => [
+                'proyecto' => $proyectoFiltro,
+                'consulta' => $consulta,
+            ],
+        ]);
+    }
+
+    /**
+     * Muestra el editor para crear un nuevo archivo Markdown en un proyecto accesible.
+     */
+    public function create(Request $request): Response
+    {
+        $user = $request->user();
+        abort_if($user === null, 401);
+
+        if ($user->isAdmin()) {
+            $this->storage->syncDiskProjectsToDatabase($user->id);
+        }
+
+        $proyectos = Proyecto::query()
+            ->accessibleBy($user)
+            ->orderBy('nombre')
+            ->orderBy('id')
+            ->get(['id', 'nombre', 'slug'])
+            ->all();
+
+        $requestedProject = $request->string('proyecto')->toString();
+        $allowedSlugs = array_map(static fn (Proyecto $p): string => $p->slug, $proyectos);
+        $selected = in_array($requestedProject, $allowedSlugs, true)
+            ? $requestedProject
+            : ($proyectos[0]->slug ?? '');
+
+        return Inertia::render('Archivos/Form', [
+            'modoEdicion' => false,
+            'proyectos' => $proyectos,
+            'proyectoSeleccionado' => $selected,
+            'documento' => null,
+        ]);
+    }
+
+    /**
+     * Guarda un nuevo archivo .md validando que el usuario tenga acceso al proyecto destino.
+     */
+    public function store(StoreArchivoContextoRequest $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 401);
+
+        $validated = $request->validated();
+        $proyecto = Proyecto::query()
+            ->accessibleBy($user)
+            ->where('slug', $validated['proyecto_slug'])
+            ->first();
+
+        abort_if($proyecto === null, 404);
+
+        $modo = ModoGuardado::from($validated['modo']);
+
+        try {
+            $saved = $this->storage->saveDocument(
+                proyecto: $proyecto->slug,
+                archivo: $validated['archivo'],
+                contenido: $validated['contenido'],
+                modo: $modo,
+                mensajeCommit: $validated['mensaje_commit'] ?? null,
+            );
+        } catch (SsotPathException|InvalidArgumentException $exception) {
+            return back()->withErrors(['archivo' => $exception->getMessage()])->withInput();
+        }
+
+        return redirect()
+            ->route('archivos.show', [
+                'proyecto' => $saved['proyecto'],
+                'archivo' => $saved['archivo'],
+            ])
+            ->with('success', "Archivo '{$saved['archivo']}' guardado correctamente.");
+    }
+
+    /**
+     * Visualiza el archivo Markdown solo si el usuario tiene acceso al proyecto.
+     */
+    public function show(Request $request, Proyecto $proyecto, string $archivo): Response
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('view', $proyecto), 404);
+
+        try {
+            $documento = $this->storage->readDocument($proyecto->slug, $archivo);
+        } catch (SsotDocumentNotFoundException|SsotPathException $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        return Inertia::render('Archivos/Show', [
+            'proyecto' => [
+                'id' => $proyecto->id,
+                'nombre' => $proyecto->nombre,
+                'slug' => $proyecto->slug,
+            ],
+            'documento' => $documento,
+        ]);
+    }
+
+    /**
+     * Muestra el editor Markdown para modificar un archivo accesible.
+     */
+    public function edit(Request $request, Proyecto $proyecto, string $archivo): Response
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('update', $proyecto), 404);
+
+        try {
+            $documento = $this->storage->readDocument($proyecto->slug, $archivo);
+        } catch (SsotDocumentNotFoundException|SsotPathException $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        $proyectos = Proyecto::query()
+            ->accessibleBy($user)
+            ->orderBy('nombre')
+            ->orderBy('id')
+            ->get(['id', 'nombre', 'slug'])
+            ->all();
+
+        return Inertia::render('Archivos/Form', [
+            'modoEdicion' => true,
+            'proyectos' => $proyectos,
+            'proyectoSeleccionado' => $proyecto->slug,
+            'documento' => $documento,
+        ]);
+    }
+
+    /**
+     * Actualiza o renombra un archivo .md verificando acceso al proyecto.
+     */
+    public function update(UpdateArchivoContextoRequest $request, Proyecto $proyecto, string $archivo): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('update', $proyecto), 404);
+
+        $validated = $request->validated();
+        $modo = ModoGuardado::from($validated['modo']);
+
+        try {
+            $updated = $this->storage->updateOrRenameDocument(
+                proyecto: $proyecto->slug,
+                archivoActual: $archivo,
+                nuevoArchivo: $validated['nuevo_archivo'],
+                contenido: $validated['contenido'],
+                modo: $modo,
+                mensajeCommit: $validated['mensaje_commit'] ?? null,
+            );
+        } catch (SsotPathException|SsotDocumentNotFoundException|InvalidArgumentException $exception) {
+            return back()->withErrors(['nuevo_archivo' => $exception->getMessage()])->withInput();
+        }
+
+        return redirect()
+            ->route('archivos.show', [
+                'proyecto' => $proyecto->slug,
+                'archivo' => $updated['archivo'],
+            ])
+            ->with('success', "Archivo '{$updated['archivo']}' actualizado correctamente.");
+    }
+
+    /**
+     * Elimina un archivo Markdown verificando acceso al proyecto.
+     */
+    public function destroy(Request $request, Proyecto $proyecto, string $archivo): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('update', $proyecto), 404);
+
+        try {
+            $deleted = $this->storage->deleteDocument($proyecto->slug, $archivo, 'eliminado desde panel web');
+        } catch (SsotDocumentNotFoundException|SsotPathException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()
+            ->route('proyectos.show', $proyecto)
+            ->with('success', "El archivo '{$deleted['archivo']}' fue eliminado del proyecto '{$proyecto->nombre}'.");
+    }
+}
