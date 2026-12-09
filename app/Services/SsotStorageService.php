@@ -405,6 +405,77 @@ class SsotStorageService
     }
 
     /**
+     * Lista el historial de commits Git de un documento Markdown.
+     *
+     * @return list<array{
+     *     commit_hash: string,
+     *     short_hash: string,
+     *     author: string,
+     *     date: string,
+     *     message: string
+     * }>
+     */
+    public function getDocumentHistory(string $proyecto, string $archivo, int $limit = 20): array
+    {
+        $safeProject = $this->normalizeProjectIdentifier($proyecto);
+        $safeFile = $this->normalizeFilenameIdentifier($archivo);
+
+        return $this->gitSync->history($safeProject, $safeFile, $limit);
+    }
+
+    /**
+     * Obtiene la información, diff y contenido de un documento en un commit específico.
+     *
+     * @return array{
+     *     commit_hash: string,
+     *     short_hash: string,
+     *     author: string,
+     *     date: string,
+     *     message: string,
+     *     diff: string,
+     *     contenido: string|null
+     * }
+     */
+    public function getDocumentRevision(string $proyecto, string $archivo, string $commitHash): array
+    {
+        $safeProject = $this->normalizeProjectIdentifier($proyecto);
+        $safeFile = $this->normalizeFilenameIdentifier($archivo);
+        $revision = $this->gitSync->revision($safeProject, $safeFile, $commitHash);
+
+        if ($revision === null) {
+            throw new SsotDocumentNotFoundException(
+                "No se encontró la revisión '{$commitHash}' para '{$safeFile}' en '{$safeProject}'."
+            );
+        }
+
+        return $revision;
+    }
+
+    /**
+     * Restaura el contenido de un documento Markdown a partir de un commit específico.
+     *
+     * @return array<string, mixed>
+     */
+    public function restoreDocumentRevision(string $proyecto, string $archivo, string $commitHash): array
+    {
+        $revision = $this->getDocumentRevision($proyecto, $archivo, $commitHash);
+
+        if ($revision['contenido'] === null) {
+            throw new SsotDocumentNotFoundException(
+                "El commit '{$revision['short_hash']}' no contiene contenido restaurable para '{$archivo}'."
+            );
+        }
+
+        return $this->saveDocument(
+            proyecto: $proyecto,
+            archivo: $archivo,
+            contenido: $revision['contenido'],
+            modo: ModoGuardado::Reemplazar,
+            mensajeCommit: "restaurar versión {$revision['short_hash']}",
+        );
+    }
+
+    /**
      * Sincroniza bidireccionalmente las carpetas existentes en storage/app/ssot hacia la tabla proyectos.
      */
     public function syncDiskProjectsToDatabase(?int $userId = null): void

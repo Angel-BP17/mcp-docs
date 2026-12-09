@@ -11,6 +11,7 @@ use App\Http\Requests\ArchivoContexto\StoreArchivoContextoRequest;
 use App\Http\Requests\ArchivoContexto\UpdateArchivoContextoRequest;
 use App\Models\Proyecto;
 use App\Services\SsotStorageService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -193,7 +194,48 @@ class ArchivoContextoController extends Controller
                 'slug' => $proyecto->slug,
             ],
             'documento' => $documento,
+            'historial' => $this->storage->getDocumentHistory($proyecto->slug, $archivo, 25),
+            'git_enabled' => (bool) config('ssot.git.enabled', false),
         ]);
+    }
+
+    /**
+     * Devuelve el diff y contenido de una revisión Git concreta del documento.
+     */
+    public function revision(Request $request, Proyecto $proyecto, string $archivo, string $commit): JsonResponse
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('view', $proyecto), 404);
+
+        try {
+            $revision = $this->storage->getDocumentRevision($proyecto->slug, $archivo, $commit);
+        } catch (SsotDocumentNotFoundException|SsotPathException $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        return response()->json($revision);
+    }
+
+    /**
+     * Restaura un documento Markdown a una revisión Git anterior.
+     */
+    public function restore(Request $request, Proyecto $proyecto, string $archivo, string $commit): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('update', $proyecto), 403);
+
+        try {
+            $saved = $this->storage->restoreDocumentRevision($proyecto->slug, $archivo, $commit);
+        } catch (SsotDocumentNotFoundException|SsotPathException $exception) {
+            abort(404, $exception->getMessage());
+        }
+
+        return redirect()
+            ->route('archivos.show', [
+                'proyecto' => $proyecto->slug,
+                'archivo' => $saved['archivo'],
+            ])
+            ->with('success', "Archivo '{$saved['archivo']}' restaurado correctamente.");
     }
 
     /**

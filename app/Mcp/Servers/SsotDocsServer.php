@@ -10,8 +10,10 @@ use App\Mcp\Resources\DocumentoMarkdownResource;
 use App\Mcp\Tools\BuscarEnDocsTool;
 use App\Mcp\Tools\EliminarDocumentoTool;
 use App\Mcp\Tools\GuardarDocumentoTool;
+use App\Mcp\Tools\HistorialDocumentoTool;
 use App\Mcp\Tools\LeerDocumentoTool;
 use App\Mcp\Tools\ListarProyectosYDocsTool;
+use App\Mcp\Tools\RestaurarDocumentoTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
@@ -45,6 +47,8 @@ class SsotDocsServer extends Server
         BuscarEnDocsTool::class,
         GuardarDocumentoTool::class,
         EliminarDocumentoTool::class,
+        HistorialDocumentoTool::class,
+        RestaurarDocumentoTool::class,
     ];
 
     /**

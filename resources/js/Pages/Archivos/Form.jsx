@@ -9,9 +9,11 @@ import {
     Heading2,
     ListChecks,
     PenLine,
+    Redo2,
     Save,
     Sparkles,
     Table2,
+    Undo2,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import MarkdownPreview from '@/components/MarkdownPreview';
@@ -68,14 +70,114 @@ export default function ArchivoForm({
     const textareaRef = useRef(null);
     const [viewMode, setViewMode] = useState('split');
 
+    const initialContent = documento?.contenido ?? '# Título del documento\n\n';
+
     const { data, setData, post, put, processing, errors } = useForm({
         proyecto_slug: proyectoSeleccionado,
         archivo: documento?.archivo ?? '',
         nuevo_archivo: documento?.archivo ?? '',
-        contenido: documento?.contenido ?? '# Título del documento\n\n',
+        contenido: initialContent,
         modo: 'reemplazar',
         mensaje_commit: '',
     });
+
+    const historyRef = useRef([
+        { value: initialContent, selectionStart: 0, selectionEnd: 0 },
+    ]);
+    const historyIndexRef = useRef(0);
+    const lastTypedAtRef = useRef(0);
+    const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+
+    const syncHistoryState = () => {
+        setHistoryState({
+            canUndo: historyIndexRef.current > 0,
+            canRedo: historyIndexRef.current < historyRef.current.length - 1,
+        });
+    };
+
+    const pushHistory = (value, selectionStart, selectionEnd, { immediate = false } = {}) => {
+        const now = Date.now();
+        const currentEntry = historyRef.current[historyIndexRef.current];
+
+        if (currentEntry && currentEntry.value === value) {
+            return;
+        }
+
+        const base = historyRef.current.slice(0, historyIndexRef.current + 1);
+        const shouldCoalesce = !immediate && base.length > 1 && now - lastTypedAtRef.current < 500;
+
+        if (shouldCoalesce) {
+            base[base.length - 1] = { value, selectionStart, selectionEnd };
+        } else {
+            base.push({ value, selectionStart, selectionEnd });
+            if (base.length > 200) {
+                base.shift();
+            }
+        }
+
+        historyRef.current = base;
+        historyIndexRef.current = base.length - 1;
+        lastTypedAtRef.current = immediate ? 0 : now;
+        syncHistoryState();
+    };
+
+    const applyHistoryEntry = (entry) => {
+        setData('contenido', entry.value);
+        syncHistoryState();
+
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (el) {
+                el.focus();
+                el.setSelectionRange(entry.selectionStart, entry.selectionEnd);
+            }
+        });
+    };
+
+    const handleUndo = () => {
+        if (historyIndexRef.current <= 0) {
+            return;
+        }
+        historyIndexRef.current -= 1;
+        lastTypedAtRef.current = 0;
+        applyHistoryEntry(historyRef.current[historyIndexRef.current]);
+    };
+
+    const handleRedo = () => {
+        if (historyIndexRef.current >= historyRef.current.length - 1) {
+            return;
+        }
+        historyIndexRef.current += 1;
+        lastTypedAtRef.current = 0;
+        applyHistoryEntry(historyRef.current[historyIndexRef.current]);
+    };
+
+    const handleEditorChange = (e) => {
+        const nextValue = e.target.value;
+        const start = e.target.selectionStart ?? nextValue.length;
+        const end = e.target.selectionEnd ?? nextValue.length;
+        setData('contenido', nextValue);
+        pushHistory(nextValue, start, end);
+    };
+
+    const handleEditorKeyDown = (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) {
+            return;
+        }
+
+        const key = e.key.toLowerCase();
+
+        if (key === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            handleUndo();
+            return;
+        }
+
+        if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+            e.preventDefault();
+            handleRedo();
+        }
+    };
 
     const currentFilename = (modoEdicion ? data.nuevo_archivo : data.archivo) || 'documento.md';
     const normalizedFilename = currentFilename.endsWith('.md') ? currentFilename : `${currentFilename}.md`;
@@ -95,18 +197,21 @@ export default function ArchivoForm({
         const current = String(data.contenido || '');
 
         if (!el) {
-            setData('contenido', `${current}\n${snippet}`);
+            const next = `${current}\n${snippet}`;
+            setData('contenido', next);
+            pushHistory(next, next.length, next.length, { immediate: true });
             return;
         }
 
         const start = el.selectionStart ?? current.length;
         const end = el.selectionEnd ?? current.length;
         const next = `${current.slice(0, start)}${snippet}${current.slice(end)}`;
+        const cursor = start + snippet.length;
         setData('contenido', next);
+        pushHistory(next, cursor, cursor, { immediate: true });
 
         requestAnimationFrame(() => {
             el.focus();
-            const cursor = start + snippet.length;
             el.setSelectionRange(cursor, cursor);
         });
     };
@@ -117,6 +222,7 @@ export default function ArchivoForm({
             ...(modoEdicion ? {} : { archivo: prev.archivo || tpl.filename }),
             contenido: tpl.content,
         }));
+        pushHistory(tpl.content, tpl.content.length, tpl.content.length, { immediate: true });
     };
 
     const backHref = modoEdicion
@@ -289,6 +395,29 @@ export default function ArchivoForm({
                                         type="button"
                                         variant="ghost"
                                         size="sm"
+                                        onClick={handleUndo}
+                                        disabled={!historyState.canUndo}
+                                        title="Deshacer (Ctrl+Z)"
+                                        aria-label="Deshacer"
+                                    >
+                                        <Undo2 className="size-3.5" />
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={handleRedo}
+                                        disabled={!historyState.canRedo}
+                                        title="Rehacer (Ctrl+Y)"
+                                        aria-label="Rehacer"
+                                    >
+                                        <Redo2 className="size-3.5" />
+                                    </Button>
+                                    <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
                                         onClick={() => insertSnippet('\n## Nueva Sección\n\n')}
                                     >
                                         <Heading2 className="size-3.5" />
@@ -366,7 +495,8 @@ export default function ArchivoForm({
                                             aria-label="Contenido Markdown"
                                             className="min-h-[28rem] resize-y font-mono text-xs leading-relaxed"
                                             value={data.contenido}
-                                            onChange={(e) => setData('contenido', e.target.value)}
+                                            onChange={handleEditorChange}
+                                            onKeyDown={handleEditorKeyDown}
                                             spellCheck={false}
                                         />
                                     </div>

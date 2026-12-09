@@ -88,6 +88,16 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         ->where('archivo', '[A-Za-z0-9._-]+')
         ->name('archivos.destroy');
 
+    Route::get('/proyectos/{proyecto}/archivos/{archivo}/historial/{commit}', [ArchivoContextoController::class, 'revision'])
+        ->where('archivo', '[A-Za-z0-9._-]+')
+        ->where('commit', '[a-fA-F0-9]{4,40}')
+        ->name('archivos.revision');
+
+    Route::post('/proyectos/{proyecto}/archivos/{archivo}/restaurar/{commit}', [ArchivoContextoController::class, 'restore'])
+        ->where('archivo', '[A-Za-z0-9._-]+')
+        ->where('commit', '[a-fA-F0-9]{4,40}')
+        ->name('archivos.restore');
+
     // CRUD de Usuarios (exclusivo para rol administrador)
     Route::middleware('role:administrador')->group(function (): void {
         Route::resource('usuarios', UserController::class)

@@ -181,7 +181,7 @@ class GitSyncService
                     ];
                 }
 
-                $pushResult = $this->runGit($repoPath, ['git', 'push', '-u', 'origin', $branch], $timeout);
+                $pushResult = $this->pushToRemote($repoPath, $branch, $timeout);
 
                 return [
                     'enabled' => true,
@@ -191,7 +191,7 @@ class GitSyncService
                     'commit_message' => $commitMessage,
                     'branch' => $branch,
                     'message' => $pushResult->successful()
-                        ? 'Cambios sincronizados exitosamente con el repositorio remoto.'
+                        ? 'Cambios versionados y enviados exitosamente al repositorio remoto.'
                         : 'Commit local creado, pero falló git push al remoto.',
                 ];
             });
@@ -300,7 +300,7 @@ class GitSyncService
             ];
         }
 
-        $pushResult = $this->runGit($repoPath, ['git', 'push', '-u', 'origin', $branch], $timeout);
+        $pushResult = $this->pushToRemote($repoPath, $branch, $timeout);
 
         if ($pushResult->failed()) {
             $errorDetail = trim($pushResult->errorOutput() ?: $pushResult->output());
@@ -333,6 +333,175 @@ class GitSyncService
             'branch' => $branch,
             'message' => 'Cambios versionados y enviados exitosamente al repositorio remoto.',
         ];
+    }
+
+    /**
+     * Obtiene el historial de commits de un documento Markdown específico.
+     *
+     * @return list<array{
+     *     commit_hash: string,
+     *     short_hash: string,
+     *     author: string,
+     *     date: string,
+     *     message: string
+     * }>
+     */
+    public function history(string $proyecto, string $archivo, int $limit = 20): array
+    {
+        $repoPath = $this->repositoryPath();
+
+        if (! $this->isEnabled() || ! is_dir($repoPath.DIRECTORY_SEPARATOR.'.git')) {
+            return [];
+        }
+
+        $safeLimit = max(1, min(100, $limit));
+        $relativePath = "{$proyecto}/{$archivo}";
+        $timeout = max(5, (int) config('ssot.git.timeout', 30));
+
+        $result = $this->runGit(
+            $repoPath,
+            [
+                'git',
+                'log',
+                '-n',
+                (string) $safeLimit,
+                '--date=iso-strict',
+                '--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s',
+                '--',
+                $relativePath,
+            ],
+            $timeout
+        );
+
+        if ($result->failed() || trim($result->output()) === '') {
+            return [];
+        }
+
+        $entries = [];
+
+        foreach (preg_split('/\r?\n/', trim($result->output())) ?: [] as $line) {
+            $parts = explode("\x1f", $line, 5);
+
+            if (count($parts) !== 5) {
+                continue;
+            }
+
+            $entries[] = [
+                'commit_hash' => $parts[0],
+                'short_hash' => $parts[1],
+                'author' => $parts[2],
+                'date' => $parts[3],
+                'message' => $parts[4],
+            ];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Obtiene el contenido y diff de un documento en un commit concreto.
+     *
+     * @return array{
+     *     commit_hash: string,
+     *     short_hash: string,
+     *     author: string,
+     *     date: string,
+     *     message: string,
+     *     diff: string,
+     *     contenido: string|null
+     * }|null
+     */
+    public function revision(string $proyecto, string $archivo, string $commitHash): ?array
+    {
+        if (! preg_match('/^[a-fA-F0-9]{4,40}$/', $commitHash)) {
+            return null;
+        }
+
+        $repoPath = $this->repositoryPath();
+
+        if (! $this->isEnabled() || ! is_dir($repoPath.DIRECTORY_SEPARATOR.'.git')) {
+            return null;
+        }
+
+        $relativePath = "{$proyecto}/{$archivo}";
+        $timeout = max(5, (int) config('ssot.git.timeout', 30));
+
+        $metaResult = $this->runGit(
+            $repoPath,
+            [
+                'git',
+                'show',
+                '-s',
+                '--date=iso-strict',
+                '--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s',
+                $commitHash,
+                '--',
+                $relativePath,
+            ],
+            $timeout
+        );
+
+        if ($metaResult->failed() || trim($metaResult->output()) === '') {
+            return null;
+        }
+
+        $parts = explode("\x1f", trim($metaResult->output()), 5);
+
+        if (count($parts) !== 5) {
+            return null;
+        }
+
+        $resolvedHash = $parts[0];
+
+        $contentResult = $this->runGit(
+            $repoPath,
+            ['git', 'show', "{$resolvedHash}:{$relativePath}"],
+            $timeout
+        );
+
+        $diffResult = $this->runGit(
+            $repoPath,
+            ['git', 'show', '--format=', '--patch', $resolvedHash, '--', $relativePath],
+            $timeout
+        );
+
+        return [
+            'commit_hash' => $resolvedHash,
+            'short_hash' => $parts[1],
+            'author' => $parts[2],
+            'date' => $parts[3],
+            'message' => $parts[4],
+            'diff' => $diffResult->successful() ? $diffResult->output() : '',
+            'contenido' => $contentResult->successful() ? $contentResult->output() : null,
+        ];
+    }
+
+    /**
+     * Sincroniza cambios remotos con pull --rebase antes de ejecutar git push.
+     */
+    private function pushToRemote(string $repoPath, string $branch, int $timeout): ProcessResult
+    {
+        $remoteBranchExists = $this->runGit(
+            $repoPath,
+            ['git', 'ls-remote', '--exit-code', '--heads', 'origin', $branch],
+            $timeout
+        );
+
+        if ($remoteBranchExists->successful()) {
+            $pullResult = $this->runGit(
+                $repoPath,
+                ['git', 'pull', '--rebase', '--autostash', 'origin', $branch],
+                $timeout
+            );
+
+            if ($pullResult->failed()) {
+                $this->runGit($repoPath, ['git', 'rebase', '--abort'], $timeout);
+
+                return $pullResult;
+            }
+        }
+
+        return $this->runGit($repoPath, ['git', 'push', '-u', 'origin', $branch], $timeout);
     }
 
     /**
@@ -389,6 +558,13 @@ class GitSyncService
      */
     private function runGit(string $repoPath, array $command, int $timeout): ProcessResult
     {
+        if (DIRECTORY_SEPARATOR === '\\' && ! is_writable(sys_get_temp_dir())) {
+            $fallbackTemp = storage_path('framework/cache');
+            File::ensureDirectoryExists($fallbackTemp);
+            putenv("TEMP={$fallbackTemp}");
+            putenv("TMP={$fallbackTemp}");
+        }
+
         return Process::path($repoPath)
             ->timeout($timeout)
             ->env([
