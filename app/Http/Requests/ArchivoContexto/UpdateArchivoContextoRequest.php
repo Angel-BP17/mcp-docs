@@ -21,7 +21,7 @@ class UpdateArchivoContextoRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'nuevo_archivo' => ['required', 'string', 'max:120'],
+            'nuevo_archivo' => ['required', 'string', 'max:180'],
             'contenido' => ['required', 'string'],
             'modo' => ['required', 'string', Rule::enum(ModoGuardado::class)],
             'mensaje_commit' => ['nullable', 'string', 'max:180'],

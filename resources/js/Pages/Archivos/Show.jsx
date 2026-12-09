@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowLeft, Check, ClipboardCopy, Copy, GitCommitHorizontal, History, ListTree, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ClipboardCopy, Copy, FolderInput, GitCommitHorizontal, History, ListTree, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
+import { MoveFileDialog } from '@/components/FolderActionDialogs';
 import MarkdownPreview, { extractHeadings } from '@/components/MarkdownPreview';
 import { cn, route } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -17,9 +18,16 @@ function formatBytes(bytes) {
     return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-export default function ArchivoShow({ proyecto, documento, historial = [], git_enabled = false }) {
+export default function ArchivoShow({
+    proyecto,
+    documento,
+    carpetas = [],
+    historial = [],
+    git_enabled = false,
+}) {
     const [copiedUri, setCopiedUri] = useState(false);
     const [copiedRaw, setCopiedRaw] = useState(false);
+    const [moveDialogOpen, setMoveDialogOpen] = useState(false);
     const [selectedRevision, setSelectedRevision] = useState(null);
     const [loadingRevision, setLoadingRevision] = useState(false);
     const [revisionError, setRevisionError] = useState(null);
@@ -66,14 +74,31 @@ export default function ArchivoShow({ proyecto, documento, historial = [], git_e
         setTimeout(() => setCopiedRaw(false), 2000);
     };
 
+    const breadcrumbs = useMemo(() => {
+        const items = [
+            { label: 'Proyectos', href: route('proyectos.index') },
+            { label: proyecto.nombre, href: route('proyectos.show', proyecto.slug) },
+        ];
+        const parts = String(documento.archivo || '').split('/');
+        const baseName = parts.pop() || documento.archivo;
+        let acc = '';
+
+        for (const folder of parts) {
+            acc = acc ? `${acc}/${folder}` : folder;
+            items.push({
+                label: folder,
+                href: route('proyectos.show', { proyecto: proyecto.slug, carpeta: acc }),
+            });
+        }
+
+        items.push({ label: baseName });
+        return items;
+    }, [proyecto.nombre, proyecto.slug, documento.archivo]);
+
     return (
         <AppLayout
             title={documento.archivo}
-            breadcrumbs={[
-                { label: 'Proyectos', href: route('proyectos.index') },
-                { label: proyecto.nombre, href: route('proyectos.show', proyecto.slug) },
-                { label: documento.archivo },
-            ]}
+            breadcrumbs={breadcrumbs}
             actions={
                 <div className="flex items-center gap-2">
                     <Button asChild variant="outline" size="sm">
@@ -88,6 +113,18 @@ export default function ArchivoShow({ proyecto, documento, historial = [], git_e
                             <span className="hidden sm:inline">Editar</span>
                         </Link>
                     </Button>
+                    {proyecto.puede_editar && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setMoveDialogOpen(true)}
+                            title="Mover a otra carpeta"
+                        >
+                            <FolderInput className="size-4" />
+                            <span className="hidden sm:inline">Mover</span>
+                        </Button>
+                    )}
                     <ConfirmDeleteDialog
                         title="¿Eliminar archivo del contexto?"
                         description={`Se eliminará permanentemente "${documento.archivo}" y se registrará la baja en Git.`}
@@ -326,6 +363,15 @@ export default function ArchivoShow({ proyecto, documento, historial = [], git_e
                     </aside>
                 )}
             </div>
+
+            <MoveFileDialog
+                open={moveDialogOpen}
+                onOpenChange={setMoveDialogOpen}
+                proyectoSlug={proyecto.slug}
+                archivo={documento.archivo}
+                carpetas={carpetas}
+                redirectToFile
+            />
         </AppLayout>
     );
 }

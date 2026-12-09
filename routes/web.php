@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\ArchivoContextoController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CarpetaController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\McpTokenController;
@@ -72,31 +73,46 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/archivos/crear', [ArchivoContextoController::class, 'create'])->name('archivos.create');
     Route::post('/archivos', [ArchivoContextoController::class, 'store'])->name('archivos.store');
 
-    Route::get('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'show'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
-        ->name('archivos.show');
-
     Route::get('/proyectos/{proyecto}/archivos/{archivo}/editar', [ArchivoContextoController::class, 'edit'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
         ->name('archivos.edit');
 
-    Route::put('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'update'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
-        ->name('archivos.update');
-
-    Route::delete('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'destroy'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
-        ->name('archivos.destroy');
-
     Route::get('/proyectos/{proyecto}/archivos/{archivo}/historial/{commit}', [ArchivoContextoController::class, 'revision'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
         ->where('commit', '[a-fA-F0-9]{4,40}')
         ->name('archivos.revision');
 
     Route::post('/proyectos/{proyecto}/archivos/{archivo}/restaurar/{commit}', [ArchivoContextoController::class, 'restore'])
-        ->where('archivo', '[A-Za-z0-9._-]+')
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
         ->where('commit', '[a-fA-F0-9]{4,40}')
         ->name('archivos.restore');
+
+    Route::patch('/proyectos/{proyecto}/archivos/{archivo}/mover', [ArchivoContextoController::class, 'move'])
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
+        ->name('archivos.move');
+
+    Route::post('/proyectos/{proyecto}/carpetas', [CarpetaController::class, 'store'])
+        ->name('carpetas.store');
+
+    Route::patch('/proyectos/{proyecto}/carpetas/{carpeta}', [CarpetaController::class, 'update'])
+        ->where('carpeta', '[A-Za-z0-9_\/-]+')
+        ->name('carpetas.update');
+
+    Route::delete('/proyectos/{proyecto}/carpetas/{carpeta}', [CarpetaController::class, 'destroy'])
+        ->where('carpeta', '[A-Za-z0-9_\/-]+')
+        ->name('carpetas.destroy');
+
+    Route::get('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'show'])
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
+        ->name('archivos.show');
+
+    Route::put('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'update'])
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
+        ->name('archivos.update');
+
+    Route::delete('/proyectos/{proyecto}/archivos/{archivo}', [ArchivoContextoController::class, 'destroy'])
+        ->where('archivo', '[A-Za-z0-9._\/-]+')
+        ->name('archivos.destroy');
 
     // CRUD de Usuarios (exclusivo para rol administrador)
     Route::middleware('role:administrador')->group(function (): void {

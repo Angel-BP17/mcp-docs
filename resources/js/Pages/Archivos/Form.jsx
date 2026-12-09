@@ -57,6 +57,18 @@ const SSOT_TEMPLATES = [
     },
 ];
 
+const ROOT_SENTINEL = '__root__';
+const NEW_SENTINEL = '__new__';
+
+function composePath(folder, file) {
+    const cleanFolder = String(folder || '').trim().replace(/^\/+|\/+$/g, '');
+    const cleanFile = String(file || '').trim().replace(/^\/+/, '');
+    if (!cleanFile) {
+        return '';
+    }
+    return cleanFolder ? `${cleanFolder}/${cleanFile}` : cleanFile;
+}
+
 function FieldError({ message }) {
     return message ? <p className="text-xs font-medium text-destructive">{message}</p> : null;
 }
@@ -65,10 +77,35 @@ export default function ArchivoForm({
     modoEdicion = false,
     proyectos = [],
     proyectoSeleccionado = '',
+    carpetaSeleccionada = '',
+    carpetasPorProyecto = {},
+    volverUrl = null,
     documento = null,
 }) {
     const textareaRef = useRef(null);
     const [viewMode, setViewMode] = useState('split');
+
+    const initialFolder = useMemo(() => {
+        if (modoEdicion && documento?.archivo) {
+            const raw = String(documento.archivo);
+            const idx = raw.lastIndexOf('/');
+            return idx !== -1 ? raw.slice(0, idx) : '';
+        }
+        return carpetaSeleccionada || '';
+    }, []);
+
+    const initialFileName = useMemo(() => {
+        if (modoEdicion && documento?.archivo) {
+            const raw = String(documento.archivo);
+            const idx = raw.lastIndexOf('/');
+            return idx !== -1 ? raw.slice(idx + 1) : raw;
+        }
+        return '';
+    }, []);
+
+    const [folderChoice, setFolderChoice] = useState(initialFolder || ROOT_SENTINEL);
+    const [newFolder, setNewFolder] = useState('');
+    const [fileName, setFileName] = useState(initialFileName);
 
     const initialContent = documento?.contenido ?? '# Título del documento\n\n';
 
@@ -80,6 +117,64 @@ export default function ArchivoForm({
         modo: 'reemplazar',
         mensaje_commit: '',
     });
+
+    const availableFolders = useMemo(() => {
+        const list = carpetasPorProyecto[data.proyecto_slug] ?? [];
+        if (
+            carpetaSeleccionada &&
+            data.proyecto_slug === proyectoSeleccionado &&
+            !list.includes(carpetaSeleccionada)
+        ) {
+            return [...list, carpetaSeleccionada].sort((a, b) =>
+                a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
+            );
+        }
+        return list;
+    }, [carpetasPorProyecto, data.proyecto_slug, carpetaSeleccionada, proyectoSeleccionado]);
+
+    const resolvedFolder =
+        folderChoice === ROOT_SENTINEL ? '' : folderChoice === NEW_SENTINEL ? newFolder : folderChoice;
+
+    const targetField = modoEdicion ? 'nuevo_archivo' : 'archivo';
+
+    const handleProjectChange = (nextSlug) => {
+        const nextFolders = carpetasPorProyecto[nextSlug] ?? [];
+        let nextChoice = folderChoice;
+        let nextResolvedFolder = resolvedFolder;
+
+        if (
+            nextChoice !== ROOT_SENTINEL &&
+            nextChoice !== NEW_SENTINEL &&
+            !nextFolders.includes(nextChoice)
+        ) {
+            nextChoice = ROOT_SENTINEL;
+            nextResolvedFolder = '';
+            setFolderChoice(ROOT_SENTINEL);
+        }
+
+        setData((prev) => ({
+            ...prev,
+            proyecto_slug: nextSlug,
+            [targetField]: composePath(nextResolvedFolder, fileName),
+        }));
+    };
+
+    const handleFolderChoiceChange = (nextChoice) => {
+        setFolderChoice(nextChoice);
+        const nextFolder =
+            nextChoice === ROOT_SENTINEL ? '' : nextChoice === NEW_SENTINEL ? newFolder : nextChoice;
+        setData(targetField, composePath(nextFolder, fileName));
+    };
+
+    const handleNewFolderChange = (nextVal) => {
+        setNewFolder(nextVal);
+        setData(targetField, composePath(nextVal, fileName));
+    };
+
+    const handleFileNameChange = (nextVal) => {
+        setFileName(nextVal);
+        setData(targetField, composePath(resolvedFolder, nextVal));
+    };
 
     const historyRef = useRef([
         { value: initialContent, selectionStart: 0, selectionEnd: 0 },
@@ -217,9 +312,15 @@ export default function ArchivoForm({
     };
 
     const applyTemplate = (tpl) => {
+        const nextFileName = !modoEdicion && !fileName ? tpl.filename : fileName;
+
+        if (!modoEdicion && !fileName) {
+            setFileName(tpl.filename);
+        }
+
         setData((prev) => ({
             ...prev,
-            ...(modoEdicion ? {} : { archivo: prev.archivo || tpl.filename }),
+            ...(modoEdicion || fileName ? {} : { archivo: composePath(resolvedFolder, nextFileName) }),
             contenido: tpl.content,
         }));
         pushHistory(tpl.content, tpl.content.length, tpl.content.length, { immediate: true });
@@ -227,7 +328,7 @@ export default function ArchivoForm({
 
     const backHref = modoEdicion
         ? route('archivos.show', { proyecto: proyectoSeleccionado, archivo: documento.archivo })
-        : route('archivos.index');
+        : volverUrl || route('archivos.index');
 
     const breadcrumbs = modoEdicion
         ? [
@@ -337,12 +438,17 @@ export default function ArchivoForm({
                         </CardHeader>
 
                         <CardContent className="flex flex-col gap-5 pt-5">
-                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                            <div
+                                className={cn(
+                                    'grid grid-cols-1 gap-4 md:grid-cols-2',
+                                    modoEdicion ? 'xl:grid-cols-4' : 'xl:grid-cols-3',
+                                )}
+                            >
                                 <div className="flex flex-col gap-1.5">
                                     <Label>Proyecto destino</Label>
                                     <Select
                                         value={data.proyecto_slug}
-                                        onValueChange={(value) => setData('proyecto_slug', value)}
+                                        onValueChange={handleProjectChange}
                                         disabled={modoEdicion}
                                     >
                                         <SelectTrigger aria-label="Proyecto destino">
@@ -360,33 +466,63 @@ export default function ArchivoForm({
                                 </div>
 
                                 <div className="flex flex-col gap-1.5">
+                                    <Label>Carpeta</Label>
+                                    <Select value={folderChoice} onValueChange={handleFolderChoiceChange}>
+                                        <SelectTrigger aria-label="Carpeta">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value={ROOT_SENTINEL}>Raíz del proyecto</SelectItem>
+                                            {availableFolders.map((folder) => (
+                                                <SelectItem key={folder} value={folder}>
+                                                    {folder}/
+                                                </SelectItem>
+                                            ))}
+                                            <SelectItem value={NEW_SENTINEL}>+ Nueva carpeta…</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    {folderChoice === NEW_SENTINEL && (
+                                        <Input
+                                            aria-label="Nueva carpeta"
+                                            className="font-mono"
+                                            placeholder="backend/autenticacion"
+                                            value={newFolder}
+                                            onChange={(e) => handleNewFolderChange(e.target.value)}
+                                        />
+                                    )}
+                                </div>
+
+                                <div className="flex flex-col gap-1.5">
                                     <Label htmlFor="archivo">Nombre del archivo (.md)</Label>
                                     <Input
                                         id="archivo"
                                         className="font-mono"
                                         placeholder="api-contratos.md"
-                                        value={modoEdicion ? data.nuevo_archivo : data.archivo}
-                                        onChange={(e) =>
-                                            setData(modoEdicion ? 'nuevo_archivo' : 'archivo', e.target.value)
-                                        }
+                                        value={fileName}
+                                        onChange={(e) => handleFileNameChange(e.target.value)}
                                         required
                                     />
+                                    <p className="truncate font-mono text-[11px] text-muted-foreground">
+                                        Ruta final: {composePath(resolvedFolder, fileName || 'documento.md')}
+                                    </p>
                                     <FieldError message={modoEdicion ? errors.nuevo_archivo : errors.archivo} />
                                 </div>
 
-                                <div className="flex flex-col gap-1.5">
-                                    <Label>Modo de escritura</Label>
-                                    <Select value={data.modo} onValueChange={(value) => setData('modo', value)}>
-                                        <SelectTrigger aria-label="Modo de escritura">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="reemplazar">Reemplazar contenido</SelectItem>
-                                            <SelectItem value="anexar">Anexar al final</SelectItem>
-                                        </SelectContent>
-                                    </Select>
-                                    <FieldError message={errors.modo} />
-                                </div>
+                                {modoEdicion && (
+                                    <div className="flex flex-col gap-1.5">
+                                        <Label>Modo de escritura</Label>
+                                        <Select value={data.modo} onValueChange={(value) => setData('modo', value)}>
+                                            <SelectTrigger aria-label="Modo de escritura">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="reemplazar">Reemplazar contenido</SelectItem>
+                                                <SelectItem value="anexar">Anexar al final</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                        <FieldError message={errors.modo} />
+                                    </div>
+                                )}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/45 px-3 py-2">

@@ -79,13 +79,15 @@ export default function TokensIndex({ tokens = [] }) {
    - headers: { "Authorization": "Bearer ${rawToken}" }
 
 2. En el archivo AGENTS.md de la raíz del proyecto (créalo si no existe, sin borrar reglas previas), agrega una sección "Documentación SSOT (MCP)" que indique:
-   - Antes de planificar o implementar cambios en arquitectura, modelos, APIs o flujos principales, consulta primero los documentos del proyecto en el servidor MCP "mcp-docs".
-   - Al finalizar cambios relevantes, actualiza o crea el archivo Markdown correspondiente en "mcp-docs" manteniendo la documentación sincronizada.
+   - Antes de planificar o implementar cambios en arquitectura, modelos, APIs o flujos principales, consulta primero los documentos del proyecto en el servidor MCP "mcp-docs" (respetando la organización por subcarpetas como backend/, frontend/, etc.).
+   - Si necesitas saber qué cambió recientemente en un contrato o documento, revisa su historial y diffs con \`historial-documento\`.
+   - Al finalizar cambios relevantes, actualiza o crea el archivo Markdown correspondiente con \`guardar-documento\` (incluyendo un \`mensaje_commit\` descriptivo) manteniendo la documentación sincronizada.
 
-3. Crea la skill .agents/skills/ssot-mcp/SKILL.md con instrucciones breves para:
-   - Listar/buscar documentos del proyecto en "mcp-docs" antes de asumir convenciones.
-   - Leer los archivos Markdown relevantes según la tarea.
-   - Guardar actualizaciones claras y concisas en "mcp-docs" tras completar cambios estructurales.`;
+3. Crea la skill .agents/skills/ssot-mcp/SKILL.md con instrucciones claras para aprovechar todas las capacidades de "mcp-docs":
+   - Descubrimiento: usar \`listar-proyectos-y-docs\` y \`buscar-en-docs\` respetando la estructura de subcarpetas (\`carpeta/archivo.md\`) antes de crear documentos duplicados.
+   - Lectura: usar \`leer-documento\` (o \`ssot://{proyecto}/{archivo}\`) sobre los archivos relevantes.
+   - Auditoría de cambios y reversión: usar \`historial-documento\` (para listar commits o inspeccionar el diff de un commit concreto) y \`restaurar-documento\` si hace falta revertir un documento a una versión anterior.
+   - Escritura organizada: usar \`guardar-documento\` (modo \`reemplazar\` o \`anexar\`, con \`mensaje_commit\`), ubicando nuevos documentos en la subcarpeta adecuada por capa o dominio.`;
 
         const cursorConfig = JSON.stringify(
             {

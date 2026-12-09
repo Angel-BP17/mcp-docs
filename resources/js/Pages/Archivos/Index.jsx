@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
-import { Check, Copy, Eye, FilePlus2, FileText, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Check, Copy, Eye, FilePlus2, FileText, FolderInput, Pencil, Search, Trash2, X } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import ConfirmDeleteDialog from '@/components/ConfirmDeleteDialog';
+import { MoveFileDialog } from '@/components/FolderActionDialogs';
 import { route } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,18 +34,28 @@ function highlightQuery(text = '', query = '') {
     );
 }
 
-export default function ArchivosIndex({ archivos = [], proyectos = [], coincidencias = null, filters = {} }) {
+export default function ArchivosIndex({
+    archivos = [],
+    proyectos = [],
+    carpetasDisponibles = [],
+    carpetasPorProyecto = {},
+    coincidencias = null,
+    filters = {},
+}) {
     const [proyecto, setProyecto] = useState(filters.proyecto || ALL);
+    const [carpeta, setCarpeta] = useState(filters.carpeta || ALL);
     const [consulta, setConsulta] = useState(filters.consulta || '');
     const [copiedUri, setCopiedUri] = useState(null);
+    const [fileToMove, setFileToMove] = useState(null);
 
-    const hasActiveFilters = proyecto !== ALL || Boolean(filters.consulta);
+    const hasActiveFilters = proyecto !== ALL || carpeta !== ALL || Boolean(filters.consulta);
 
-    const applyFilters = (nextProyecto = proyecto, nextConsulta = consulta) => {
+    const applyFilters = (nextProyecto = proyecto, nextCarpeta = carpeta, nextConsulta = consulta) => {
         router.get(
             route('archivos.index'),
             {
                 proyecto: nextProyecto === ALL ? undefined : nextProyecto,
+                carpeta: nextProyecto === ALL || nextCarpeta === ALL ? undefined : nextCarpeta,
                 consulta: nextConsulta || undefined,
             },
             { preserveState: true, replace: true },
@@ -53,6 +64,7 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
 
     const resetFilters = () => {
         setProyecto(ALL);
+        setCarpeta(ALL);
         setConsulta('');
         router.get(route('archivos.index'), {}, { preserveState: true, replace: true });
     };
@@ -89,7 +101,8 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
                         value={proyecto}
                         onValueChange={(value) => {
                             setProyecto(value);
-                            applyFilters(value, consulta);
+                            setCarpeta(ALL);
+                            applyFilters(value, ALL, consulta);
                         }}
                     >
                         <SelectTrigger aria-label="Filtrar por proyecto">
@@ -105,6 +118,31 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
                         </SelectContent>
                     </Select>
                 </div>
+
+                {proyecto !== ALL && carpetasDisponibles.length > 0 && (
+                    <div className="sm:w-56">
+                        <Select
+                            value={carpeta}
+                            onValueChange={(value) => {
+                                setCarpeta(value);
+                                applyFilters(proyecto, value, consulta);
+                            }}
+                        >
+                            <SelectTrigger aria-label="Filtrar por carpeta">
+                                <SelectValue placeholder="Todas las carpetas" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value={ALL}>Todas las carpetas</SelectItem>
+                                <SelectItem value="__root__">Raíz del proyecto</SelectItem>
+                                {carpetasDisponibles.map((folder) => (
+                                    <SelectItem key={folder} value={folder}>
+                                        {folder}/
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </div>
+                )}
 
                 <div className="relative grow sm:max-w-md">
                     <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
@@ -193,12 +231,21 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
                                         <TableRow key={doc.ruta_relativa}>
                                             <TableCell>
                                                 <div className="flex flex-col items-start gap-0.5">
-                                                    <Link
-                                                        href={route('archivos.show', params)}
-                                                        className="font-medium text-foreground transition-colors hover:text-primary"
-                                                    >
-                                                        {doc.archivo}
-                                                    </Link>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {String(doc.archivo).includes('/') && (
+                                                            <Badge variant="secondary" className="font-mono text-[11px]">
+                                                                {String(doc.archivo).slice(0, String(doc.archivo).lastIndexOf('/') + 1)}
+                                                            </Badge>
+                                                        )}
+                                                        <Link
+                                                            href={route('archivos.show', params)}
+                                                            className="font-medium text-foreground transition-colors hover:text-primary"
+                                                        >
+                                                            {String(doc.archivo).includes('/')
+                                                                ? String(doc.archivo).slice(String(doc.archivo).lastIndexOf('/') + 1)
+                                                                : doc.archivo}
+                                                        </Link>
+                                                    </div>
                                                     <button
                                                         type="button"
                                                         onClick={() => copyUri(doc.uri_recurso)}
@@ -252,6 +299,23 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
                                                             <Pencil className="size-4" />
                                                         </Link>
                                                     </Button>
+                                                    {doc.puede_editar && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={`Mover ${doc.archivo}`}
+                                                            title="Mover a otra carpeta"
+                                                            onClick={() =>
+                                                                setFileToMove({
+                                                                    proyectoSlug: doc.proyecto_slug,
+                                                                    archivo: doc.archivo,
+                                                                })
+                                                            }
+                                                        >
+                                                            <FolderInput className="size-4" />
+                                                        </Button>
+                                                    )}
                                                     <ConfirmDeleteDialog
                                                         title="¿Eliminar archivo?"
                                                         description={`Se eliminará "${doc.archivo}" del proyecto "${doc.proyecto_nombre}".`}
@@ -280,6 +344,18 @@ export default function ArchivosIndex({ archivos = [], proyectos = [], coinciden
                     )}
                 </CardContent>
             </Card>
+
+            <MoveFileDialog
+                open={Boolean(fileToMove)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setFileToMove(null);
+                    }
+                }}
+                proyectoSlug={fileToMove?.proyectoSlug ?? ''}
+                archivo={fileToMove?.archivo ?? ''}
+                carpetas={fileToMove ? carpetasPorProyecto[fileToMove.proyectoSlug] ?? [] : []}
+            />
         </AppLayout>
     );
 }

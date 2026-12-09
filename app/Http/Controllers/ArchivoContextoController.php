@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Enums\ModoGuardado;
 use App\Exceptions\SsotDocumentNotFoundException;
 use App\Exceptions\SsotPathException;
+use App\Http\Requests\ArchivoContexto\MoverArchivoRequest;
 use App\Http\Requests\ArchivoContexto\StoreArchivoContextoRequest;
 use App\Http\Requests\ArchivoContexto\UpdateArchivoContextoRequest;
 use App\Models\Proyecto;
@@ -37,21 +38,34 @@ class ArchivoContextoController extends Controller
         }
 
         $proyectoFiltro = trim($request->string('proyecto')->toString());
+        $carpetaFiltro = trim($request->string('carpeta')->toString());
         $consulta = trim($request->string('consulta')->toString());
 
         $proyectos = Proyecto::query()
             ->accessibleBy($user)
             ->orderBy('nombre')
             ->orderBy('id')
-            ->get(['id', 'nombre', 'slug'])
+            ->get()
             ->all();
 
         $allowedSlugs = [];
         $projectNamesBySlug = [];
+        $canEditBySlug = [];
+        $carpetasPorProyecto = [];
 
         foreach ($proyectos as $proj) {
             $allowedSlugs[] = $proj->slug;
             $projectNamesBySlug[$proj->slug] = $proj->nombre;
+            $canEditBySlug[$proj->slug] = $user->can('update', $proj);
+            $carpetasPorProyecto[$proj->slug] = $this->storage->listFolders($proj->slug);
+        }
+
+        $carpetasDisponibles = $proyectoFiltro !== '' && isset($carpetasPorProyecto[$proyectoFiltro])
+            ? $carpetasPorProyecto[$proyectoFiltro]
+            : [];
+
+        if ($carpetaFiltro !== '' && $carpetaFiltro !== '__root__' && ! in_array($carpetaFiltro, $carpetasDisponibles, true)) {
+            $carpetaFiltro = '';
         }
 
         $tree = $user->isAdmin()
@@ -65,9 +79,25 @@ class ArchivoContextoController extends Controller
 
         foreach ($tree['proyectos'] as $projItem) {
             foreach ($projItem['documentos'] as $doc) {
+                $docFolder = $doc['carpeta'] ?? '';
+
+                if ($carpetaFiltro === '__root__' && $docFolder !== '') {
+                    continue;
+                }
+
+                if (
+                    $carpetaFiltro !== ''
+                    && $carpetaFiltro !== '__root__'
+                    && $docFolder !== $carpetaFiltro
+                    && ! str_starts_with($docFolder, "{$carpetaFiltro}/")
+                ) {
+                    continue;
+                }
+
                 $archivos[] = [
                     'proyecto_slug' => $projItem['proyecto'],
                     'proyecto_nombre' => $projectNamesBySlug[$projItem['proyecto']] ?? $projItem['proyecto'],
+                    'puede_editar' => $canEditBySlug[$projItem['proyecto']] ?? false,
                     ...$doc,
                 ];
             }
@@ -93,10 +123,17 @@ class ArchivoContextoController extends Controller
 
         return Inertia::render('Archivos/Index', [
             'archivos' => $archivos,
-            'proyectos' => $proyectos,
+            'proyectos' => array_map(static fn (Proyecto $p): array => [
+                'id' => $p->id,
+                'nombre' => $p->nombre,
+                'slug' => $p->slug,
+            ], $proyectos),
+            'carpetasDisponibles' => $carpetasDisponibles,
+            'carpetasPorProyecto' => $carpetasPorProyecto,
             'coincidencias' => $coincidencias,
             'filters' => [
                 'proyecto' => $proyectoFiltro,
+                'carpeta' => $carpetaFiltro,
                 'consulta' => $consulta,
             ],
         ]);
@@ -127,10 +164,34 @@ class ArchivoContextoController extends Controller
             ? $requestedProject
             : ($proyectos[0]->slug ?? '');
 
+        $rawCarpeta = trim($request->string('carpeta')->toString());
+
+        try {
+            $carpetaSeleccionada = $rawCarpeta !== '' ? $this->storage->sanitizeFolderPath($rawCarpeta) : '';
+        } catch (SsotPathException) {
+            $carpetaSeleccionada = '';
+        }
+
+        $carpetasPorProyecto = [];
+
+        foreach ($proyectos as $proj) {
+            $carpetasPorProyecto[$proj->slug] = $this->storage->listFolders($proj->slug);
+        }
+
+        $volverUrl = $requestedProject !== '' && in_array($requestedProject, $allowedSlugs, true)
+            ? route('proyectos.show', [
+                'proyecto' => $requestedProject,
+                ...($carpetaSeleccionada !== '' ? ['carpeta' => $carpetaSeleccionada] : []),
+            ])
+            : route('archivos.index');
+
         return Inertia::render('Archivos/Form', [
             'modoEdicion' => false,
             'proyectos' => $proyectos,
             'proyectoSeleccionado' => $selected,
+            'carpetaSeleccionada' => $carpetaSeleccionada,
+            'carpetasPorProyecto' => $carpetasPorProyecto,
+            'volverUrl' => $volverUrl,
             'documento' => null,
         ]);
     }
@@ -192,8 +253,10 @@ class ArchivoContextoController extends Controller
                 'id' => $proyecto->id,
                 'nombre' => $proyecto->nombre,
                 'slug' => $proyecto->slug,
+                'puede_editar' => $user->can('update', $proyecto),
             ],
             'documento' => $documento,
+            'carpetas' => $this->storage->listFolders($proyecto->slug),
             'historial' => $this->storage->getDocumentHistory($proyecto->slug, $archivo, 25),
             'git_enabled' => (bool) config('ssot.git.enabled', false),
         ]);
@@ -263,8 +326,46 @@ class ArchivoContextoController extends Controller
             'modoEdicion' => true,
             'proyectos' => $proyectos,
             'proyectoSeleccionado' => $proyecto->slug,
+            'carpetaSeleccionada' => $documento['carpeta'] ?? '',
+            'carpetasPorProyecto' => [
+                $proyecto->slug => $this->storage->listFolders($proyecto->slug),
+            ],
             'documento' => $documento,
         ]);
+    }
+
+    /**
+     * Mueve un archivo Markdown hacia otra carpeta dentro del mismo proyecto.
+     */
+    public function move(MoverArchivoRequest $request, Proyecto $proyecto, string $archivo): RedirectResponse
+    {
+        $user = $request->user();
+        abort_if($user === null || ! $user->can('update', $proyecto), 404);
+
+        $validated = $request->validated();
+
+        try {
+            $moved = $this->storage->moveDocument(
+                proyecto: $proyecto->slug,
+                archivo: $archivo,
+                carpetaDestino: $validated['carpeta_destino'] ?? '',
+            );
+        } catch (SsotPathException|SsotDocumentNotFoundException $exception) {
+            return back()->withErrors(['carpeta_destino' => $exception->getMessage()]);
+        }
+
+        $destinoLabel = $moved['carpeta'] ?? 'Raíz del proyecto';
+
+        if ($request->boolean('redirect_to_file')) {
+            return redirect()
+                ->route('archivos.show', [
+                    'proyecto' => $proyecto->slug,
+                    'archivo' => $moved['archivo'],
+                ])
+                ->with('success', "Archivo movido a '{$destinoLabel}'.");
+        }
+
+        return back()->with('success', "Archivo movido a '{$destinoLabel}'.");
     }
 
     /**

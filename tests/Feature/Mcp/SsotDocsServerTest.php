@@ -82,7 +82,6 @@ it('rejects path traversal payloads and forbidden extensions in guardar-document
     'directorio oculto .git como proyecto' => ['.git', 'config.md'],
     'subruta en proyecto' => ['ecommerce/interno', 'api.md'],
     'traversal en archivo' => ['ecommerce', '../.env'],
-    'subcarpeta en archivo' => ['ecommerce', 'sub/api.md'],
     'archivo oculto' => ['ecommerce', '.secreto.md'],
     'extension ejecutable php' => ['ecommerce', 'shell.php'],
 ]);

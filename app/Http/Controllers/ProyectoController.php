@@ -154,6 +154,19 @@ class ProyectoController extends Controller
         $this->storage->ensureProjectDirectory($proyecto->slug);
         $listado = $this->storage->listProjectsAndDocs($proyecto->slug);
         $documentos = $listado['proyectos'][0]['documentos'] ?? [];
+        $carpetas = $this->storage->listFolders($proyecto->slug);
+
+        $rawCarpeta = trim($request->string('carpeta')->toString());
+
+        try {
+            $carpetaActiva = $rawCarpeta !== '' ? $this->storage->normalizeFolderPath($rawCarpeta) : '';
+        } catch (SsotPathException) {
+            $carpetaActiva = '';
+        }
+
+        if ($carpetaActiva !== '' && ! in_array($carpetaActiva, $carpetas, true)) {
+            $carpetaActiva = '';
+        }
 
         return Inertia::render('Proyectos/Show', [
             'proyecto' => [
@@ -168,11 +181,14 @@ class ProyectoController extends Controller
                     'name' => $m->name,
                     'email' => $m->email,
                 ])->all(),
+                'puede_editar' => $user->can('update', $proyecto),
                 'puede_eliminar' => $user->can('delete', $proyecto),
                 'created_at' => $proyecto->created_at?->toIso8601String(),
                 'updated_at' => $proyecto->updated_at?->toIso8601String(),
             ],
             'documentos' => $documentos,
+            'carpetas' => $carpetas,
+            'carpeta_activa' => $carpetaActiva,
         ]);
     }
 
