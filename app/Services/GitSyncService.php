@@ -569,6 +569,7 @@ class GitSyncService
             ->timeout($timeout)
             ->env([
                 'GIT_TERMINAL_PROMPT' => '0',
+                'GIT_CEILING_DIRECTORIES' => dirname($repoPath),
             ])
             ->run($command);
     }
