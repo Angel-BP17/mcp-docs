@@ -55,18 +55,25 @@ it('bloquea rutas protegidas para usuarios sin correo verificado', function () {
         ->assertRedirect(route('verification.notice'));
 });
 
-it('permite verificar el correo mediante un enlace firmado válido', function () {
+it('permite verificar el correo mediante un enlace firmado válido incluso detrás de un proxy HTTP/HTTPS', function () {
     Event::fake([Verified::class]);
 
     $user = User::factory()->unverified()->create();
 
-    $verificationUrl = URL::temporarySignedRoute(
-        'verification.verify',
-        now()->addMinutes(60),
-        ['id' => $user->id, 'hash' => sha1($user->email)]
-    );
+    URL::forceScheme('https');
 
-    $response = $this->actingAs($user)->get($verificationUrl);
+    $notification = new VerifyEmail;
+    $mailMessage = $notification->toMail($user);
+    $httpsSignedUrl = $mailMessage->actionUrl;
+
+    URL::forceScheme(null);
+
+    expect($httpsSignedUrl)->toStartWith('https://');
+
+    // Simula que el proxy inverso entrega la petición internamente por http://
+    $internalHttpUrl = preg_replace('/^https:\/\//', 'http://', $httpsSignedUrl);
+
+    $response = $this->actingAs($user)->get($internalHttpUrl);
 
     $response->assertRedirect(route('dashboard'));
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
@@ -76,13 +83,23 @@ it('permite verificar el correo mediante un enlace firmado válido', function ()
 it('rechaza un enlace de verificación con hash inválido o sin firma válida', function () {
     $user = User::factory()->unverified()->create();
 
-    $invalidUrl = URL::temporarySignedRoute(
+    $invalidUrl = url(URL::temporarySignedRoute(
         'verification.verify',
         now()->addMinutes(60),
-        ['id' => $user->id, 'hash' => sha1('otro@ejemplo.com')]
-    );
+        ['id' => $user->id, 'hash' => sha1('otro@ejemplo.com')],
+        absolute: false,
+    ));
 
     $this->actingAs($user)->get($invalidUrl)->assertForbidden();
+
+    $tamperedSignatureUrl = route('verification.verify', [
+        'id' => $user->id,
+        'hash' => sha1($user->email),
+        'expires' => now()->addMinutes(60)->timestamp,
+        'signature' => 'firma-alterada',
+    ]);
+
+    $this->actingAs($user)->get($tamperedSignatureUrl)->assertForbidden();
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });
 
