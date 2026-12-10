@@ -15,6 +15,7 @@ import {
     LayoutDashboard,
     LogOut,
     Menu,
+    MessagesSquare,
     Moon,
     Radio,
     Sun,
@@ -71,6 +72,12 @@ export default function AppLayout({ title, subtitle, breadcrumbs = [], actions, 
             href: route('mcp-tokens.index'),
             icon: KeyRound,
             active: currentPath.startsWith('/tokens'),
+        },
+        {
+            label: 'Chat de Agentes',
+            href: route('chat-agentes.index'),
+            icon: MessagesSquare,
+            active: currentPath.startsWith('/chat-agentes'),
         },
         ...(user?.is_admin
             ? [

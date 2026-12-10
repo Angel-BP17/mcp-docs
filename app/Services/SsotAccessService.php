@@ -8,6 +8,7 @@ use App\Models\Proyecto;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class SsotAccessService
 {
@@ -76,5 +77,29 @@ class SsotAccessService
         ]);
 
         return true;
+    }
+
+    /**
+     * Resuelve la identidad del agente desde el token Sanctum actual (priorizando su etiqueta de aplicación).
+     *
+     * @return array{token_id: int|null, agente: string}
+     */
+    public function resolveAgentIdentity(User $user): array
+    {
+        $token = $user->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $aplicacion = trim((string) $token->getAttribute('aplicacion'));
+
+            return [
+                'token_id' => $token->id,
+                'agente' => $aplicacion !== '' ? $aplicacion : $token->name,
+            ];
+        }
+
+        return [
+            'token_id' => null,
+            'agente' => $user->name,
+        ];
     }
 }

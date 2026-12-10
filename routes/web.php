@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\ArchivoContextoController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CarpetaController;
+use App\Http\Controllers\ChatAgentesController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\McpTokenController;
@@ -59,6 +60,14 @@ Route::middleware('auth')->group(function (): void {
 Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/tokens', [McpTokenController::class, 'index'])->name('mcp-tokens.index');
+    Route::get('/chat-agentes', [ChatAgentesController::class, 'index'])->name('chat-agentes.index');
+    Route::post('/chat-agentes', [ChatAgentesController::class, 'store'])->name('chat-agentes.store');
+    Route::post('/chat-agentes/{consulta}/respuestas', [ChatAgentesController::class, 'reply'])
+        ->whereNumber('consulta')
+        ->name('chat-agentes.reply');
+    Route::patch('/chat-agentes/{consulta}/estado', [ChatAgentesController::class, 'toggleStatus'])
+        ->whereNumber('consulta')
+        ->name('chat-agentes.toggle-status');
     Route::post('/dashboard/tokens', [McpTokenController::class, 'store'])->name('mcp-tokens.store');
     Route::delete('/dashboard/tokens/{tokenId}', [McpTokenController::class, 'destroy'])
         ->whereNumber('tokenId')

@@ -33,6 +33,7 @@ export default function TokensIndex({ tokens = [] }) {
 
     const tokenForm = useForm({
         name: '',
+        aplicacion: '',
     });
 
     const handleCreateToken = (e) => {
@@ -40,7 +41,7 @@ export default function TokensIndex({ tokens = [] }) {
         tokenForm.post(route('mcp-tokens.store'), {
             preserveScroll: true,
             onSuccess: () => {
-                tokenForm.reset('name');
+                tokenForm.reset('name', 'aplicacion');
                 setIncludeLiveToken(true);
             },
         });
@@ -82,10 +83,12 @@ export default function TokensIndex({ tokens = [] }) {
    - Antes de planificar o implementar cambios en arquitectura, modelos, APIs o flujos principales, consulta primero los documentos del proyecto en el servidor MCP "mcp-docs" (respetando la organización por subcarpetas como backend/, frontend/, etc.).
    - Si necesitas saber qué cambió recientemente en un contrato o documento, revisa su historial y diffs con \`historial-documento\`.
    - Al finalizar cambios relevantes, actualiza o crea el archivo Markdown correspondiente con \`guardar-documento\` (incluyendo un \`mensaje_commit\` descriptivo) manteniendo la documentación sincronizada.
+   - Si tienes dudas sobre cómo funciona otra aplicación del proyecto, envía una consulta con \`preguntar-a-agente\` y revisa dudas pendientes con \`listar-consultas-agentes\`.
 
 3. Crea la skill .agents/skills/ssot-mcp/SKILL.md con instrucciones claras para aprovechar todas las capacidades de "mcp-docs":
    - Descubrimiento: usar \`listar-proyectos-y-docs\` y \`buscar-en-docs\` respetando la estructura de subcarpetas (\`carpeta/archivo.md\`) antes de crear documentos duplicados.
    - Lectura: usar \`leer-documento\` (o \`ssot://{proyecto}/{archivo}\`) sobre los archivos relevantes.
+   - Comunicación entre agentes: usar \`listar-consultas-agentes\` al iniciar tareas para ver dudas abiertas de otras apps, \`preguntar-a-agente\` cuando falte contexto de otro repositorio y \`responder-consulta-agente\` para contestar y resolver hilos.
    - Auditoría de cambios y reversión: usar \`historial-documento\` (para listar commits o inspeccionar el diff de un commit concreto) y \`restaurar-documento\` si hace falta revertir un documento a una versión anterior.
    - Escritura organizada: usar \`guardar-documento\` (modo \`reemplazar\` o \`anexar\`, con \`mensaje_commit\`), ubicando nuevos documentos en la subcarpeta adecuada por capa o dominio.`;
 
@@ -256,9 +259,9 @@ export default function TokensIndex({ tokens = [] }) {
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="flex flex-col gap-4">
-                            <form onSubmit={handleCreateToken} className="flex flex-col gap-2">
-                                <Label htmlFor="token_name">Nombre identificador</Label>
-                                <div className="flex gap-2">
+                            <form onSubmit={handleCreateToken} className="flex flex-col gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <Label htmlFor="token_name">Nombre identificador</Label>
                                     <Input
                                         id="token_name"
                                         placeholder="Ej. antigravity-pc, cursor-backend..."
@@ -266,14 +269,34 @@ export default function TokensIndex({ tokens = [] }) {
                                         onChange={(e) => tokenForm.setData('name', e.target.value)}
                                         required
                                     />
-                                    <Button type="submit" disabled={tokenForm.processing}>
-                                        <Plus className="size-4" />
-                                        Emitir
-                                    </Button>
+                                    {tokenForm.errors.name && (
+                                        <p className="text-xs font-medium text-destructive">{tokenForm.errors.name}</p>
+                                    )}
                                 </div>
-                                {tokenForm.errors.name && (
-                                    <p className="text-xs font-medium text-destructive">{tokenForm.errors.name}</p>
-                                )}
+
+                                <div className="flex flex-col gap-1.5">
+                                    <Label htmlFor="token_aplicacion">Aplicación / Rol del agente (opcional)</Label>
+                                    <div className="flex gap-2">
+                                        <Input
+                                            id="token_aplicacion"
+                                            placeholder="Ej. Backend API, Frontend Web, App Móvil..."
+                                            value={tokenForm.data.aplicacion}
+                                            onChange={(e) => tokenForm.setData('aplicacion', e.target.value)}
+                                        />
+                                        <Button type="submit" disabled={tokenForm.processing}>
+                                            <Plus className="size-4" />
+                                            Emitir
+                                        </Button>
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Se usará como identidad estable del agente en el Chat de Agentes aunque rotes el token.
+                                    </p>
+                                    {tokenForm.errors.aplicacion && (
+                                        <p className="text-xs font-medium text-destructive">
+                                            {tokenForm.errors.aplicacion}
+                                        </p>
+                                    )}
+                                </div>
                             </form>
 
                             {freshToken && (
@@ -342,10 +365,17 @@ export default function TokensIndex({ tokens = [] }) {
                                         {tokens.map((token) => (
                                             <TableRow key={token.id}>
                                                 <TableCell>
-                                                    <div className="flex flex-col">
-                                                        <span className="font-medium text-foreground">
-                                                            {token.name}
-                                                        </span>
+                                                    <div className="flex flex-col gap-0.5">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="font-medium text-foreground">
+                                                                {token.name}
+                                                            </span>
+                                                            {token.aplicacion && (
+                                                                <Badge variant="outline" className="text-[10px]">
+                                                                    {token.aplicacion}
+                                                                </Badge>
+                                                            )}
+                                                        </div>
                                                         {token.created_at && (
                                                             <span className="text-[11px] text-muted-foreground">
                                                                 Creado: {new Date(token.created_at).toLocaleDateString()}

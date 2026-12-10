@@ -12,7 +12,10 @@ use App\Mcp\Tools\EliminarDocumentoTool;
 use App\Mcp\Tools\GuardarDocumentoTool;
 use App\Mcp\Tools\HistorialDocumentoTool;
 use App\Mcp\Tools\LeerDocumentoTool;
+use App\Mcp\Tools\ListarConsultasAgentesTool;
 use App\Mcp\Tools\ListarProyectosYDocsTool;
+use App\Mcp\Tools\PreguntarAAgenteTool;
+use App\Mcp\Tools\ResponderConsultaAgenteTool;
 use App\Mcp\Tools\RestaurarDocumentoTool;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
@@ -33,6 +36,7 @@ Este servidor MCP gestiona la **Fuente Única de la Verdad (Single Source of Tru
 3. Usa `leer-documento` o el recurso `ssot://{proyecto}/{archivo}` para consultar especificaciones completas (`arquitectura.md`, `api-contratos.md`, `modelos-datos.md`, `reglas-negocio.md`).
 4. Usa `guardar-documento` (modo `reemplazar` o `anexar`) para mantener actualizada la documentación técnica; cada escritura queda versionada automáticamente en Git.
 5. Usa `eliminar-documento` únicamente cuando un documento haya quedado obsoleto y haya sido reemplazado o retirado formalmente.
+6. Usa `listar-consultas-agentes`, `preguntar-a-agente` y `responder-consulta-agente` para resolver dudas técnicas directamente con los agentes de otras aplicaciones del proyecto.
 MARKDOWN)]
 class SsotDocsServer extends Server
 {
@@ -49,6 +53,9 @@ class SsotDocsServer extends Server
         EliminarDocumentoTool::class,
         HistorialDocumentoTool::class,
         RestaurarDocumentoTool::class,
+        PreguntarAAgenteTool::class,
+        ListarConsultasAgentesTool::class,
+        ResponderConsultaAgenteTool::class,
     ];
 
     /**
